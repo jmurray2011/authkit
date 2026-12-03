@@ -1,0 +1,98 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - depguard
+    - errorlint
+    - forbidigo
+    - nolintlint
+    - revive
+  settings:
+    staticcheck:
+      checks: ["all"]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: var-declaration
+        - name: var-naming
+    depguard:
+      rules:
+        # The root module is the dependency-free core. Anything that needs a
+        # third-party package (SAML, Postgres, ...) lives in its own nested
+        # module with its own go.mod and lint config.
+        stdlib-only:
+          list-mode: strict
+          files: ["$all"]
+          allow:
+            - $gostd
+            - github.com/jmurray2011/authkit
+        # The core decides; it does not act. When an I/O package (HTTP
+        # handlers, say) joins this module, exempt its directory here with a
+        # "!**/<dir>/**" entry. New packages are restricted by default.
+        io-free-core:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/signin/**"
+            - "!**/memstore/**"
+            - "!**/scim/**"
+            - "!**/passkey/**"
+            - "!**/httpauth/**"
+            - "!**/internal/passkeytest/**"
+            - "!**/storetest/**"
+          deny:
+            - pkg: net
+              desc: the core performs no network I/O
+            - pkg: os
+              desc: the core performs no file or process I/O
+            - pkg: io/fs
+              desc: the core performs no file I/O
+            - pkg: database/sql
+              desc: storage belongs to store adapters
+            - pkg: crypto/rand
+              desc: the core is deterministic; take IDs and secrets as input
+            - pkg: math/rand
+              desc: the core is deterministic
+            - pkg: log
+              desc: the core returns errors; callers decide what to log
+    forbidigo:
+      forbid:
+        - pattern: ^time\.(Now|Since|Until)$
+          msg: the core reads no clock; take the time as a parameter
+      analyze-types: true
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [forbidigo]
+      # I/O packages may read the clock. Keep this list in step with the
+      # io-free-core exemptions above.
+      - path: (^|/)(signin|memstore|scim|passkey|httpauth|internal/passkeytest|storetest)/
+        linters: [forbidigo]
+
+formatters:
+  enable:
+    - gofumpt

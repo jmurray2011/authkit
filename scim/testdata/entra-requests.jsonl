@@ -1,0 +1,43 @@
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000001-0000-4000-8000-000000000001%22","body":"","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000002-0000-4000-8000-000000000002%22","body":"","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%22ann%40acme.com%22","body":"","status":200}
+{"method":"POST","path":"/Users","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:User\",\"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User\"],\"externalId\":\"ann\",\"userName\":\"ann@acme.com\",\"active\":true,\"displayName\":\"Ann Lee\",\"emails\":[{\"primary\":true,\"type\":\"work\",\"value\":\"ann@acme.com\"}],\"meta\":{\"resourceType\":\"User\"},\"name\":{\"formatted\":\"Test A\",\"familyName\":\"A\",\"givenName\":\"Test\"}}","status":201}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000003-0000-4000-8000-000000000003%22","body":"","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%22bob%40acme.com%22","body":"","status":200}
+{"method":"POST","path":"/Users","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:User\",\"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User\"],\"externalId\":\"bob\",\"userName\":\"bob@acme.com\",\"active\":true,\"displayName\":\"Bob Ray\",\"emails\":[{\"primary\":true,\"type\":\"work\",\"value\":\"bob@acme.com\"}],\"meta\":{\"resourceType\":\"User\"},\"name\":{\"formatted\":\"Test B\",\"familyName\":\"B\",\"givenName\":\"Test\"}}","status":201}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000004-0000-4000-8000-000000000004%22","body":"","status":200}
+{"method":"GET","path":"/Groups","query":"excludedAttributes=members&filter=displayName+eq+%22acme-eng%22","body":"","status":200}
+{"method":"POST","path":"/Groups","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:Group\"],\"externalId\":\"7c6d5e4f-3a2b-4c1d-8e9f-0a1b2c3d4e5f\",\"displayName\":\"acme-eng\",\"members\":[],\"meta\":{\"resourceType\":\"Group\"}}","status":201}
+{"method":"GET","path":"/Users/{user:ann}","query":"","body":"","status":200}
+{"method":"GET","path":"/Users/{user:bob}","query":"","body":"","status":200}
+{"method":"PATCH","path":"/Users/{user:bob}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test B\"}]}","status":200}
+{"method":"PATCH","path":"/Users/{user:ann}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test A\"}]}","status":200}
+{"method":"GET","path":"/Groups/{group:acme-eng}","query":"excludedAttributes=members","body":"","status":200}
+{"method":"PATCH","path":"/Groups/{group:acme-eng}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"members\",\"value\":[{\"value\":\"{user:ann}\"}]}]}","status":200}
+{"method":"PATCH","path":"/Groups/{group:acme-eng}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"members\",\"value\":[{\"value\":\"{user:bob}\"}]}]}","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000005-0000-4000-8000-000000000005%22","body":"","status":200}
+{"method":"GET","path":"/Groups/{group:acme-eng}","query":"excludedAttributes=members","body":"","status":200}
+{"method":"GET","path":"/Users/{user:bob}","query":"","body":"","status":200}
+{"method":"PATCH","path":"/Users/{user:bob}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Replace\",\"path\":\"active\",\"value\":\"False\"},{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test B\"}]}","status":200}
+{"method":"GET","path":"/Groups/{group:acme-eng}","query":"excludedAttributes=members","body":"","status":200}
+{"method":"PATCH","path":"/Groups/{group:acme-eng}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"members\",\"value\":[{\"value\":\"{user:bob}\"}]}]}","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000006-0000-4000-8000-000000000006%22","body":"","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000007-0000-4000-8000-000000000007%22","body":"","status":200}
+{"method":"GET","path":"/Users/{user:bob}","query":"","body":"","status":200}
+{"method":"GET","path":"/Users/{user:ann}","query":"","body":"","status":200}
+{"method":"PATCH","path":"/Users/{user:ann}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test A\"}]}","status":200}
+{"method":"PATCH","path":"/Users/{user:bob}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Replace\",\"path\":\"active\",\"value\":\"True\"},{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test B\"}]}","status":200}
+{"method":"GET","path":"/Groups/{group:acme-eng}","query":"excludedAttributes=members","body":"","status":200}
+{"method":"GET","path":"/Groups/{group:acme-eng}","query":"excludedAttributes=members","body":"","status":200}
+{"method":"PATCH","path":"/Groups/{group:acme-eng}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Remove\",\"path\":\"members\",\"value\":[{\"value\":\"{user:bob}\"}]}]}","status":200}
+{"method":"PATCH","path":"/Groups/{group:acme-eng}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Add\",\"path\":\"members\",\"value\":[{\"value\":\"{user:ann}\"}]}]}","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000008-0000-4000-8000-000000000008%22","body":"","status":200}
+{"method":"GET","path":"/Users/{user:ann}","query":"","body":"","status":200}
+{"method":"PATCH","path":"/Users/{user:ann}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Replace\",\"path\":\"active\",\"value\":\"False\"},{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test A\"}]}","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%2200000009-0000-4000-8000-000000000009%22","body":"","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%220000000a-0000-4000-8000-00000000000a%22","body":"","status":200}
+{"method":"GET","path":"/Users/{user:bob}","query":"","body":"","status":200}
+{"method":"PATCH","path":"/Users/{user:bob}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Replace\",\"path\":\"emails[type eq \\\"work\\\"].value\",\"value\":\"bob.ray@acme.com\"},{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test B\"}]}","status":200}
+{"method":"GET","path":"/Users","query":"filter=userName+eq+%220000000b-0000-4000-8000-00000000000b%22","body":"","status":200}
+{"method":"GET","path":"/Users/{user:bob}","query":"","body":"","status":200}
+{"method":"PATCH","path":"/Users/{user:bob}","query":"","body":"{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"Replace\",\"path\":\"emails[type eq \\\"work\\\"].value\",\"value\":\"bob@acme.com\"},{\"op\":\"Add\",\"path\":\"name.formatted\",\"value\":\"Test B\"}]}","status":200}

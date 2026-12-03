@@ -1,0 +1,26 @@
+{
+  "claims": {
+    "aud": "$CLIENT_ID",
+    "email": "ann@acme.com",
+    "exp": 0,
+    "iat": 0,
+    "iss": "$ISSUER",
+    "name": "Ann Lee",
+    "nbf": 0,
+    "nonce": "$NONCE",
+    "oid": "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d",
+    "preferred_username": "ann@acme.com",
+    "rh": "fictional-refresh-hint",
+    "sid": "00a1b2c3-d4e5-4f60-8718-293a4b5c6d7e",
+    "sub": "pairwise-ann-oidc",
+    "tid": "2f1e0d9c-8b7a-4695-a4b3-c2d1e0f9a8b7",
+    "uti": "fictionalUti0123456789",
+    "ver": "2.0",
+    "xms_edov": true
+  },
+  "header": {
+    "alg": "RS256",
+    "kid": "$KID",
+    "typ": "JWT"
+  }
+}

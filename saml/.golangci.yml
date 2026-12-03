@@ -1,0 +1,59 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - depguard
+    - errorlint
+    - nolintlint
+    - revive
+  settings:
+    staticcheck:
+      checks: ["all"]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: var-declaration
+        - name: var-naming
+    depguard:
+      rules:
+        # Every dependency here was justified when added; see the commit that
+        # added it. goxmldsig verifies XML signatures (every Go SAML library
+        # is built on it) and etree is the document model it works on.
+        # etreeutils, part of the goxmldsig module, carries inherited
+        # namespace declarations when an assertion is verified on its own.
+        allowed-deps:
+          list-mode: strict
+          files: ["$all"]
+          allow:
+            - $gostd
+            - github.com/jmurray2011/authkit
+            - github.com/russellhaering/goxmldsig
+            - github.com/russellhaering/goxmldsig/etreeutils
+            - github.com/beevik/etree
+
+formatters:
+  enable:
+    - gofumpt
