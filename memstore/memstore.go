@@ -231,6 +231,21 @@ func (s *Store) Session(ctx context.Context, hash [sha256.Size]byte) (signin.Ses
 	return sess, nil
 }
 
+// TouchSession implements [httpauth.Sessions].
+func (s *Store) TouchSession(ctx context.Context, hash [sha256.Size]byte, at time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.init()
+	if sess, ok := s.sessions[hash]; ok {
+		sess.LastSeen = at
+		s.sessions[hash] = sess
+	}
+	return nil
+}
+
 // DeleteSession implements [httpauth.Sessions].
 func (s *Store) DeleteSession(ctx context.Context, hash [sha256.Size]byte) error {
 	if err := ctx.Err(); err != nil {

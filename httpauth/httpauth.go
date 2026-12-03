@@ -87,6 +87,14 @@ type Provider interface {
 	Complete(ctx context.Context, state []byte, r *http.Request) (authkit.Assertion, error)
 }
 
+// SessionEnder is a [Provider] that can also end the user's session at
+// the identity provider. The oidc connector implements it.
+type SessionEnder interface {
+	// EndSessionURL returns where to send the browser to sign out at the
+	// provider, or "" if the provider offers no way to.
+	EndSessionURL(ctx context.Context) (string, error)
+}
+
 // Providers finds the provider for a connection.
 type Providers interface {
 	// Provider returns the provider for conn, or an error if there is
@@ -114,6 +122,9 @@ type Sessions interface {
 	// Session returns the session stored under the hash of its token, or
 	// an error wrapping ErrNoSession.
 	Session(ctx context.Context, tokenHash [sha256.Size]byte) (signin.Session, error)
+	// TouchSession records that the session was used at at. Touching an
+	// unknown session is not an error.
+	TouchSession(ctx context.Context, tokenHash [sha256.Size]byte, at time.Time) error
 	// DeleteSession ends a session. Deleting an unknown session is not an
 	// error.
 	DeleteSession(ctx context.Context, tokenHash [sha256.Size]byte) error
@@ -157,6 +168,9 @@ type Config struct {
 	StateCookie   string
 	// StateTTL bounds how long a sign-in may take.
 	StateTTL time.Duration
+	// IdleTTL ends a session left unused this long, in addition to its
+	// absolute expiry. Zero means sessions do not time out when idle.
+	IdleTTL time.Duration
 	// AfterSignIn is where the browser goes after signing in when no
 	// local next path was given. It must be a local path; empty means "/".
 	AfterSignIn string
@@ -334,7 +348,8 @@ func (h *Handler) session(r *http.Request) (signin.Session, bool) {
 	if err != nil {
 		return signin.Session{}, false
 	}
-	if !h.cfg.Now().Before(s.Expires) {
+	now := h.cfg.Now()
+	if !now.Before(s.Expires) || h.cfg.IdleTTL > 0 && !now.Before(lastSeen(s).Add(h.cfg.IdleTTL)) {
 		_ = h.cfg.Sessions.DeleteSession(r.Context(), hash) // best effort; it is expired either way
 		return signin.Session{}, false
 	}
@@ -346,7 +361,28 @@ func (h *Handler) session(r *http.Request) (signin.Session, bool) {
 	if err != nil {
 		return signin.Session{}, false
 	}
+	if h.cfg.IdleTTL > 0 && now.Sub(lastSeen(s)) >= touchEvery(h.cfg.IdleTTL) {
+		// Best effort: a failed touch shortens the session, never extends it.
+		if err := h.cfg.Sessions.TouchSession(r.Context(), hash, now); err == nil {
+			s.LastSeen = now
+		}
+	}
 	return s, true
+}
+
+// lastSeen is when s was last used; sessions saved before LastSeen existed
+// count from their creation.
+func lastSeen(s signin.Session) time.Time {
+	if s.LastSeen.IsZero() {
+		return s.Created
+	}
+	return s.LastSeen
+}
+
+// touchEvery limits session writes to one a minute, or more often for idle
+// timeouts so short that a minute would matter.
+func touchEvery(idle time.Duration) time.Duration {
+	return min(time.Minute, idle/10)
 }
 
 // startSession ends the browser's previous session, if any, and sets the
@@ -380,9 +416,17 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, s signin.
 	return nil
 }
 
+// logout ends the session. When it came from SSO through a provider that
+// can end its own session too, the response is 200 with a JSON body whose
+// logout_url the browser should visit; otherwise it is 204.
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	var ended signin.Session
 	if c, err := r.Cookie(h.cfg.SessionCookie); err == nil && c.Value != "" {
-		if err := h.cfg.Sessions.DeleteSession(r.Context(), signin.HashToken(c.Value)); err != nil {
+		hash := signin.HashToken(c.Value)
+		if s, err := h.cfg.Sessions.Session(r.Context(), hash); err == nil {
+			ended = s
+		}
+		if err := h.cfg.Sessions.DeleteSession(r.Context(), hash); err != nil {
 			http.Error(w, "sign-out failed", http.StatusInternalServerError)
 			return
 		}
@@ -391,7 +435,33 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		Name: h.cfg.SessionCookie, Value: "", Path: "/", MaxAge: -1,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
+	if u := h.endSessionURL(r.Context(), ended); u != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"logout_url": u})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// endSessionURL is the provider's sign-out URL for an SSO session, or "".
+// The local session is already over, so a provider that cannot say where
+// to go leaves the user signed out here only.
+func (h *Handler) endSessionURL(ctx context.Context, s signin.Session) string {
+	if s.Method != authkit.MethodSSO || s.ConnectionID == "" || h.cfg.Providers == nil {
+		return ""
+	}
+	p, err := h.cfg.Providers.Provider(ctx, s.ConnectionID)
+	if err != nil {
+		return ""
+	}
+	e, ok := p.(SessionEnder)
+	if !ok {
+		return ""
+	}
+	u, err := e.EndSessionURL(ctx)
+	if err != nil {
+		return ""
+	}
+	return u
 }
 
 // pending is a ceremony in progress, as kept in the state store.

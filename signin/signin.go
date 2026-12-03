@@ -78,7 +78,10 @@ type Session struct {
 	// ConnectionID is the SSO connection used, if Method is MethodSSO.
 	ConnectionID authkit.ConnectionID
 	Created      time.Time
-	Expires      time.Time
+	// LastSeen is when the session was last used; it starts at Created.
+	// httpauth keeps it current when its IdleTTL is set.
+	LastSeen time.Time
+	Expires  time.Time
 }
 
 // HashToken returns the hash under which the session for token is stored.
@@ -171,6 +174,7 @@ func (s *Service) start(ctx context.Context, user authkit.UserID, org authkit.Or
 		Method:       m,
 		ConnectionID: conn,
 		Created:      created,
+		LastSeen:     created,
 		Expires:      created.Add(ttl),
 	}
 	if err := s.Sessions.Save(ctx, sess); err != nil {
