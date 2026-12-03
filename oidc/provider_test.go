@@ -4,12 +4,16 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1" //nolint:gosec // x5t is a SHA-1 thumbprint (RFC 7515 4.1.7)
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +36,11 @@ type fakeProvider struct {
 	claims  func(map[string]any) // edits the default ID token claims
 	header  func(map[string]any) // edits the default JOSE header
 	signKey *rsa.PrivateKey      // signs with this key instead of key
+	// clientCert, if set, authenticates the client by a JWT assertion
+	// signed with its key instead of by the secret.
+	clientCert *x509.Certificate
+	// endSession, if set, is advertised as end_session_endpoint.
+	endSession string
 
 	mu     sync.Mutex
 	grants map[string]grant
@@ -47,6 +56,8 @@ type option func(*fakeProvider)
 func withClaims(f func(map[string]any)) option { return func(p *fakeProvider) { p.claims = f } }
 func withHeader(f func(map[string]any)) option { return func(p *fakeProvider) { p.header = f } }
 func withSignKey(k *rsa.PrivateKey) option     { return func(p *fakeProvider) { p.signKey = k } }
+func withClientCert(c *x509.Certificate) option { return func(p *fakeProvider) { p.clientCert = c } }
+func withEndSession(path string) option         { return func(p *fakeProvider) { p.endSession = path } }
 
 func newKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
@@ -83,7 +94,7 @@ func (p *fakeProvider) issue(challenge, nonce string) string {
 }
 
 func (p *fakeProvider) discovery(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, map[string]any{
+	doc := map[string]any{
 		"issuer":                                p.URL,
 		"authorization_endpoint":                p.URL + "/auth",
 		"token_endpoint":                        p.URL + "/token",
@@ -91,7 +102,11 @@ func (p *fakeProvider) discovery(w http.ResponseWriter, _ *http.Request) {
 		"response_types_supported":              []string{"code"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
-	})
+	}
+	if p.endSession != "" {
+		doc["end_session_endpoint"] = p.URL + p.endSession
+	}
+	writeJSON(w, doc)
 }
 
 func (p *fakeProvider) jwks(w http.ResponseWriter, _ *http.Request) {
@@ -108,13 +123,20 @@ func (p *fakeProvider) token(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	id, secret, ok := r.BasicAuth()
-	if !ok {
-		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
-	}
-	if id != clientID || secret != clientSecret {
-		oauthError(w, http.StatusUnauthorized, "invalid_client")
-		return
+	if p.clientCert != nil {
+		if err := p.checkAssertion(r); err != nil {
+			oauthError(w, http.StatusUnauthorized, "invalid_client")
+			return
+		}
+	} else {
+		id, secret, ok := r.BasicAuth()
+		if !ok {
+			id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+		}
+		if id != clientID || secret != clientSecret {
+			oauthError(w, http.StatusUnauthorized, "invalid_client")
+			return
+		}
 	}
 	p.mu.Lock()
 	g, ok := p.grants[r.PostForm.Get("code")]
@@ -188,4 +210,60 @@ func oauthError(w http.ResponseWriter, status int, code string) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// checkAssertion verifies an RFC 7523 client assertion as Entra ID does:
+// RS256 over the certificate's key, thumbprints that name the certificate,
+// the token endpoint as audience, and the client as issuer and subject.
+func (p *fakeProvider) checkAssertion(r *http.Request) error {
+	if _, _, basic := r.BasicAuth(); basic || r.PostForm.Has("client_secret") {
+		return errors.New("secret sent with an assertion")
+	}
+	if r.PostForm.Get("client_assertion_type") != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" {
+		return errors.New("wrong assertion type")
+	}
+	parts := strings.Split(r.PostForm.Get("client_assertion"), ".")
+	if len(parts) != 3 {
+		return errors.New("not a JWS")
+	}
+	sig, err := b64.DecodeString(parts[2])
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	pub, ok := p.clientCert.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return errors.New("certificate key is not RSA")
+	}
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, sum[:], sig); err != nil {
+		return err
+	}
+	var header map[string]string
+	var claims struct {
+		Aud, Iss, Sub, Jti string
+		Exp, Nbf           int64
+	}
+	for i, v := range []any{&header, &claims} {
+		raw, err := b64.DecodeString(parts[i])
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, v); err != nil {
+			return err
+		}
+	}
+	s1 := sha1.Sum(p.clientCert.Raw) //nolint:gosec // see import
+	s256 := sha256.Sum256(p.clientCert.Raw)
+	now := time.Now().Unix()
+	switch {
+	case header["alg"] != "RS256":
+		return errors.New("alg is not RS256")
+	case header["x5t"] != b64.EncodeToString(s1[:]) || header["x5t#S256"] != b64.EncodeToString(s256[:]):
+		return errors.New("thumbprints do not name the certificate")
+	case claims.Aud != p.URL+"/token" || claims.Iss != clientID || claims.Sub != clientID || claims.Jti == "":
+		return errors.New("wrong audience, issuer, subject or no jti")
+	case claims.Exp <= now || claims.Exp > now+600 || claims.Nbf > now+60:
+		return errors.New("assertion not current")
+	}
+	return nil
 }
