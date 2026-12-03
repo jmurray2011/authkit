@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/jmurray2011/authkit v0.0.0-20261203180918-335e56a3c149
+	github.com/jmurray2011/authkit v0.0.0-20261203232753-27833c024ec2
 )
 
 require (
