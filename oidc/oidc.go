@@ -13,7 +13,9 @@ package oidc
 import (
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/subtle"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,11 +73,22 @@ type Config struct {
 	ConnectionID authkit.ConnectionID
 	// Issuer is the provider's issuer URL. Like RedirectURL, it must use
 	// https unless its host is a loopback address.
-	Issuer       string
-	ClientID     string
-	ClientSecret string
+	Issuer   string
+	ClientID string
+	// The client authenticates to the token endpoint with ClientSecret,
+	// or with a certificate: ClientCertificate and its ClientKey sign an
+	// RFC 7523 client assertion, the certificate credential Microsoft
+	// Entra ID accepts. Set one or the other; neither makes a public
+	// client.
+	ClientSecret      string
+	ClientCertificate *x509.Certificate
+	ClientKey         *rsa.PrivateKey
 	// RedirectURL is the callback URL registered with the provider.
 	RedirectURL string
+	// PostLogoutRedirectURL is where the provider sends the browser after
+	// [Connector.EndSessionURL] signs the user out there. Empty leaves it
+	// to the provider.
+	PostLogoutRedirectURL string
 	// Scopes are requested in addition to "openid". Nil means "email" and
 	// "profile".
 	Scopes []string
@@ -107,10 +120,12 @@ type Config struct {
 // Connector runs sign-ins against one provider. Create one with [New]. A
 // Connector is safe for concurrent use.
 type Connector struct {
-	cfg      Config
-	oauth    oauth2.Config
-	verifier *gooidc.IDTokenVerifier
-	client   *http.Client
+	cfg        Config
+	oauth      oauth2.Config
+	verifier   *gooidc.IDTokenVerifier
+	client     *http.Client
+	cred       *certCredential
+	endSession string
 }
 
 // New fetches the provider's discovery document and returns a Connector
@@ -123,6 +138,15 @@ func New(ctx context.Context, cfg Config) (*Connector, error) {
 		return nil, err
 	}
 	if err := checkURL("RedirectURL", cfg.RedirectURL); err != nil {
+		return nil, err
+	}
+	if cfg.PostLogoutRedirectURL != "" {
+		if err := checkURL("PostLogoutRedirectURL", cfg.PostLogoutRedirectURL); err != nil {
+			return nil, err
+		}
+	}
+	cred, err := newCertCredential(cfg)
+	if err != nil {
 		return nil, err
 	}
 	if cfg.HTTPClient == nil {
@@ -146,18 +170,56 @@ func New(ctx context.Context, cfg Config) (*Connector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oidc: discovery for %s: %w", cfg.Issuer, err)
 	}
+	var meta struct {
+		EndSession string `json:"end_session_endpoint"`
+	}
+	if err := p.Claims(&meta); err != nil {
+		return nil, fmt.Errorf("oidc: discovery for %s: %w", cfg.Issuer, err)
+	}
+	if meta.EndSession != "" {
+		if err := checkURL("end_session_endpoint", meta.EndSession); err != nil {
+			return nil, err
+		}
+	}
+	endpoint := p.Endpoint()
+	if cred != nil {
+		// The assertion replaces the secret; client_id goes in the body.
+		endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
 	return &Connector{
 		cfg: cfg,
 		oauth: oauth2.Config{
 			ClientID:     cfg.ClientID,
 			ClientSecret: cfg.ClientSecret,
-			Endpoint:     p.Endpoint(),
+			Endpoint:     endpoint,
 			RedirectURL:  cfg.RedirectURL,
 			Scopes:       scopes,
 		},
-		verifier: p.Verifier(&gooidc.Config{ClientID: cfg.ClientID, Now: cfg.Now}),
-		client:   cfg.HTTPClient,
+		verifier:   p.Verifier(&gooidc.Config{ClientID: cfg.ClientID, Now: cfg.Now}),
+		client:     cfg.HTTPClient,
+		cred:       cred,
+		endSession: meta.EndSession,
 	}, nil
+}
+
+// EndSessionURL is where to send the browser to sign the user out at the
+// provider too (OpenID Connect RP-Initiated Logout), or "" when the
+// provider advertises no end_session_endpoint.
+func (c *Connector) EndSessionURL(context.Context) (string, error) {
+	if c.endSession == "" {
+		return "", nil
+	}
+	u, err := url.Parse(c.endSession)
+	if err != nil {
+		return "", fmt.Errorf("oidc: end_session_endpoint: %w", err)
+	}
+	q := u.Query()
+	q.Set("client_id", c.cfg.ClientID)
+	if c.cfg.PostLogoutRedirectURL != "" {
+		q.Set("post_logout_redirect_uri", c.cfg.PostLogoutRedirectURL)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 // checkURL requires an absolute https URL, or http on a loopback host for
@@ -234,7 +296,17 @@ func (c *Connector) Finish(ctx context.Context, p Pending, q url.Values) (authki
 	}
 
 	ctx = gooidc.ClientContext(ctx, c.client)
-	tok, err := c.oauth.Exchange(ctx, code, oauth2.VerifierOption(p.Verifier))
+	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(p.Verifier)}
+	if c.cred != nil {
+		jwt, err := c.cred.assertion(c.oauth.Endpoint.TokenURL, c.cfg.ClientID, c.cfg.Now())
+		if err != nil {
+			return authkit.Assertion{}, fmt.Errorf("oidc: client assertion: %w", err)
+		}
+		opts = append(opts,
+			oauth2.SetAuthURLParam("client_assertion_type", clientAssertionType),
+			oauth2.SetAuthURLParam("client_assertion", jwt))
+	}
+	tok, err := c.oauth.Exchange(ctx, code, opts...)
 	if err != nil {
 		return authkit.Assertion{}, fmt.Errorf("oidc: exchanging code: %w", err)
 	}

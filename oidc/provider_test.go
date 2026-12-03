@@ -53,11 +53,12 @@ type grant struct {
 
 type option func(*fakeProvider)
 
-func withClaims(f func(map[string]any)) option { return func(p *fakeProvider) { p.claims = f } }
-func withHeader(f func(map[string]any)) option { return func(p *fakeProvider) { p.header = f } }
-func withSignKey(k *rsa.PrivateKey) option     { return func(p *fakeProvider) { p.signKey = k } }
+func withClaims(f func(map[string]any)) option  { return func(p *fakeProvider) { p.claims = f } }
+func withHeader(f func(map[string]any)) option  { return func(p *fakeProvider) { p.header = f } }
+func withSignKey(k *rsa.PrivateKey) option      { return func(p *fakeProvider) { p.signKey = k } }
 func withClientCert(c *x509.Certificate) option { return func(p *fakeProvider) { p.clientCert = c } }
-func withEndSession(path string) option         { return func(p *fakeProvider) { p.endSession = path } }
+
+func withEndSession(path string) option { return func(p *fakeProvider) { p.endSession = path } }
 
 func newKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
