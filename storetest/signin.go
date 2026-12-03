@@ -226,7 +226,8 @@ func testSessions(t *testing.T, newStore func(t *testing.T) Store) {
 	mk := func(token string, org authkit.OrgID) signin.Session {
 		return signin.Session{
 			TokenHash: signin.HashToken(token), UserID: "usr_ann", OrgID: org,
-			Method: authkit.MethodSSO, ConnectionID: okta, Created: now, Expires: now.Add(time.Hour),
+			Method: authkit.MethodSSO, ConnectionID: okta, Created: now, LastSeen: now.Add(time.Minute),
+			Expires: now.Add(time.Hour),
 		}
 	}
 	a, b, c := mk("a", acme), mk("b", acme), mk("c", beta)
@@ -240,9 +241,19 @@ func testSessions(t *testing.T, newStore func(t *testing.T) Store) {
 	got, err := st.Session(ctx, a.TokenHash)
 	must(t, err)
 	if got.UserID != a.UserID || got.OrgID != a.OrgID || got.Method != a.Method || got.ConnectionID != a.ConnectionID ||
-		!got.Created.Equal(a.Created) || !got.Expires.Equal(a.Expires) || !bytes.Equal(got.TokenHash[:], a.TokenHash[:]) {
+		!got.Created.Equal(a.Created) || !got.LastSeen.Equal(a.LastSeen) || !got.Expires.Equal(a.Expires) ||
+		!bytes.Equal(got.TokenHash[:], a.TokenHash[:]) {
 		t.Errorf("Session = %+v, want %+v", got, a)
 	}
+	later := now.Add(10 * time.Minute)
+	must(t, st.TouchSession(ctx, a.TokenHash, later))
+	if got, err := st.Session(ctx, a.TokenHash); err != nil || !got.LastSeen.Equal(later) || !got.Created.Equal(a.Created) {
+		t.Errorf("touched session = %+v, %v; want last seen %v", got, err, later)
+	}
+	if got, err := st.Session(ctx, b.TokenHash); err != nil || !got.LastSeen.Equal(b.LastSeen) {
+		t.Errorf("touching one session moved another: %+v, %v", got, err)
+	}
+	must(t, st.TouchSession(ctx, signin.HashToken("nope"), later)) // touching an unknown session is fine
 	if got, err := st.Session(ctx, c.TokenHash); err != nil || got.Method != authkit.MethodPasskey || got.ConnectionID != "" {
 		t.Errorf("passkey session = %+v, %v", got, err)
 	}

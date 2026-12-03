@@ -68,7 +68,7 @@ func TestCompleteJITThenSignIn(t *testing.T) {
 	if first.OrgID != org || first.Method != authkit.MethodSSO || first.ConnectionID != conn {
 		t.Errorf("session = %+v, want org %q, method sso, connection %q", first, org, conn)
 	}
-	if want := epoch.Add(signin.DefaultTTL); !first.Expires.Equal(want) || !first.Created.Equal(epoch) {
+	if want := epoch.Add(signin.DefaultTTL); !first.Expires.Equal(want) || !first.Created.Equal(epoch) || !first.LastSeen.Equal(epoch) {
 		t.Errorf("session times = %v..%v, want %v..%v", first.Created, first.Expires, epoch, want)
 	}
 	wantBinding := []authkit.RoleBinding{{OrgID: org, RoleID: "member", UserID: first.UserID}}

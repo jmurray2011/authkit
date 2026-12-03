@@ -40,6 +40,8 @@ type fakeProvider struct {
 	email   string
 	method  string // the callback method the provider uses
 	answer  authkit.ConnectionID
+	// endSession is the provider's sign-out URL; empty means it has none.
+	endSession string
 
 	mu sync.Mutex
 	n  int
@@ -67,6 +69,10 @@ func (p *fakeProvider) Complete(_ context.Context, state []byte, r *http.Request
 		conn = p.answer
 	}
 	return authkit.Assertion{ConnectionID: conn, Subject: p.subject, Email: p.email, EmailVerified: true}, nil
+}
+
+func (p *fakeProvider) EndSessionURL(context.Context) (string, error) {
+	return p.endSession, nil
 }
 
 type providers map[authkit.ConnectionID]httpauth.Provider
@@ -116,6 +122,10 @@ func (s sessions) Session(ctx context.Context, h [sha256.Size]byte) (signin.Sess
 	return s.e.st.Session(ctx, h)
 }
 
+func (s sessions) TouchSession(ctx context.Context, h [sha256.Size]byte, at time.Time) error {
+	return s.e.st.TouchSession(ctx, h, at)
+}
+
 func (s sessions) DeleteSession(ctx context.Context, h [sha256.Size]byte) error {
 	if s.e.failDelete.Load() {
 		return errors.New("session store unavailable")
@@ -124,6 +134,12 @@ func (s sessions) DeleteSession(ctx context.Context, h [sha256.Size]byte) error 
 }
 
 func setup(t *testing.T) *env {
+	t.Helper()
+	return setupWith(t, nil)
+}
+
+// setupWith is setup with edit applied to the handler's config.
+func setupWith(t *testing.T, edit func(*httpauth.Config)) *env {
 	t.Helper()
 	// The clock starts at the real time: the cookie jar expires cookies by
 	// the wall clock, so a fixed date would leave the jar and the server
@@ -147,7 +163,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := httpauth.New(httpauth.Config{
+	cfg := httpauth.Config{
 		SignIn:     &signin.Service{Store: e.st, Sessions: e.st, Members: e.st, Now: e.clock.Now},
 		Sessions:   sessions{e},
 		State:      e.st,
@@ -170,7 +186,11 @@ func setup(t *testing.T) *env {
 			http.Error(w, "sign-in failed", http.StatusForbidden)
 		},
 		Now: e.clock.Now,
-	})
+	}
+	if edit != nil {
+		edit(&cfg)
+	}
+	h, err := httpauth.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -874,4 +894,67 @@ func TestRequirePermissionNeedsAuthorizer(t *testing.T) {
 		}
 	}()
 	h.RequirePermission("x", http.NotFoundHandler())
+}
+
+// TestIdleTimeout ends a session left unused for IdleTTL, while use keeps
+// it alive up to its absolute expiry.
+func TestIdleTimeout(t *testing.T) {
+	e := setupWith(t, func(c *httpauth.Config) { c.IdleTTL = 30 * time.Minute })
+	b := e.browser()
+	b.signIn()
+	token := b.cookieValue(httpauth.DefaultSessionCookie)
+	for range 3 {
+		e.clock.advance(20 * time.Minute)
+		if r := b.do("GET", "/private", nil); r.status != http.StatusOK {
+			t.Fatalf("/private after 20 idle minutes = %d", r.status)
+		}
+	}
+	s, err := e.st.Session(t.Context(), signin.HashToken(token))
+	if err != nil || !s.LastSeen.Equal(e.clock.Now()) {
+		t.Fatalf("last seen = %v, %v; want %v", s.LastSeen, err, e.clock.Now())
+	}
+	e.clock.advance(30 * time.Minute)
+	if r := b.do("GET", "/private", nil); r.status != http.StatusUnauthorized {
+		t.Fatalf("/private after 30 idle minutes = %d", r.status)
+	}
+	if _, err := e.st.Session(t.Context(), signin.HashToken(token)); !errors.Is(err, httpauth.ErrNoSession) {
+		t.Errorf("idle session survives: %v", err)
+	}
+}
+
+func TestNoIdleTimeoutByDefault(t *testing.T) {
+	e := setup(t)
+	b := e.browser()
+	b.signIn()
+	e.clock.advance(5 * time.Hour)
+	if r := b.do("GET", "/private", nil); r.status != http.StatusOK {
+		t.Fatalf("/private after 5 idle hours without IdleTTL = %d", r.status)
+	}
+}
+
+// TestLogoutEndsProviderSession hands back the provider's sign-out URL so
+// the browser can end the provider's session too.
+func TestLogoutEndsProviderSession(t *testing.T) {
+	e := setup(t)
+	e.okta.endSession = "https://idp.example/logout?client_id=app"
+	b := e.browser()
+	b.signIn()
+	r := b.do("POST", "/auth/logout", nil, "Sec-Fetch-Site", "same-origin")
+	if r.status != http.StatusOK || r.header.Get("Content-Type") != "application/json" {
+		t.Fatalf("logout = %d %s", r.status, r.header.Get("Content-Type"))
+	}
+	var body struct {
+		LogoutURL string `json:"logout_url"`
+	}
+	if err := json.Unmarshal([]byte(r.body), &body); err != nil || body.LogoutURL != e.okta.endSession {
+		t.Fatalf("logout body %q (%v)", r.body, err)
+	}
+	if r := b.do("GET", "/private", nil); r.status != http.StatusUnauthorized {
+		t.Errorf("/private after logout = %d", r.status)
+	}
+
+	// Without a session there is no provider session to end.
+	if r := b.do("POST", "/auth/logout", nil, "Sec-Fetch-Site", "same-origin"); r.status != http.StatusNoContent {
+		t.Errorf("second logout = %d", r.status)
+	}
 }
