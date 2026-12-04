@@ -131,10 +131,13 @@ func setUserAttr(u *User, path string, v json.RawMessage) error {
 		// Entra ID: emails[type eq "work"].value. Only one email is
 		// kept, so whichever filter is given selects it.
 		return str(&u.Email)
-	case strings.ContainsAny(path, "[]"):
+	case strings.HasPrefix(path, "emails["):
+		// Only an email's value is kept, so other email paths cannot be
+		// honored.
 		return badf(typeInvalidPath, "unsupported path %q", path)
 	}
-	// Anything else is an attribute outside the model: discarded.
+	// Anything else is an attribute outside the model, filtered or not,
+	// such as Entra ID's addresses[type eq "work"].region: discarded.
 	return nil
 }
 

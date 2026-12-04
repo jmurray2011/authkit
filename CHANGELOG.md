@@ -4,6 +4,14 @@ Notable changes to authkit. The project follows [Semantic
 Versioning](https://semver.org/); before v1, minor versions may break the
 API.
 
+## 0.2.1 - 2026-12-03
+
+- `scim`: PATCH discards filtered paths on attributes outside the model,
+  such as `addresses[type eq "work"].region` and
+  `phoneNumbers[type eq "work"].value`, which Microsoft Entra ID's default
+  mapping sends. They were refused with `invalidPath`, failing every user
+  update. Email paths other than `emails[...].value` are still refused.
+
 ## 0.2.0 - 2026-12-03
 
 Breaking: stores must implement `TouchSession`, and `pgstore` adds a
