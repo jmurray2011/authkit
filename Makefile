@@ -12,10 +12,6 @@ MODULES := . oidc saml pgstore
 # one locally: make postgres.
 PG_IMAGE := postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 
-# The repository is private for now, so Go must fetch the root module
-# directly rather than through the public proxy. Remove once it is public.
-export GOPRIVATE := github.com/jmurray2011/authkit
-
 .PHONY: check fmt fuzz postgres
 
 # check is the definition of done. Every step must pass in every module.

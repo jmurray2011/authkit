@@ -12,9 +12,6 @@ env:
   # Run every test every time: some depend on PostgreSQL, which Go's test
   # cache cannot see, so a cached pass would not prove the database works.
   GOFLAGS: -count=1
-  # The repository is private for now, so nested modules fetch the root
-  # module directly from GitHub. Remove with the git step below once public.
-  GOPRIVATE: github.com/jmurray2011/authkit
 
 jobs:
   # The full gate, in every module, on the current Go release.
@@ -42,8 +39,6 @@ jobs:
             oidc/go.sum
             saml/go.sum
             pgstore/go.sum
-      - name: Let Go fetch this private repository
-        run: git config --global url."https://x-access-token:${{ github.token }}@github.com/jmurray2011/authkit".insteadOf "https://github.com/jmurray2011/authkit"
       - run: make check
 
   # Tests on the oldest Go and PostgreSQL versions the modules support.
@@ -71,8 +66,6 @@ jobs:
             oidc/go.sum
             saml/go.sum
             pgstore/go.sum
-      - name: Let Go fetch this private repository
-        run: git config --global url."https://x-access-token:${{ github.token }}@github.com/jmurray2011/authkit".insteadOf "https://github.com/jmurray2011/authkit"
       - run: go test -race ./...
       - run: go test -race ./...
         working-directory: oidc
