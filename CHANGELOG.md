@@ -4,7 +4,7 @@ Notable changes to authkit. The project follows [Semantic
 Versioning](https://semver.org/); before v1, minor versions may break the
 API.
 
-## Unreleased
+## 0.2.0 - 2026-12-03
 
 Breaking: stores must implement `TouchSession`, and `pgstore` adds a
 migration.
