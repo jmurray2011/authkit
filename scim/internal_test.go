@@ -66,7 +66,18 @@ func TestApplyUserPatch(t *testing.T) {
 		},
 		{"remove externalId", `[{"op":"remove","path":"externalId"}]`, func(u User) bool { return u.ExternalID == "" }, false},
 		{"unknown attribute discarded", `[{"op":"add","path":"title","value":"Boss"}]`, func(u User) bool { return u == base }, false},
-		{"unknown filter path refused", `[{"op":"add","path":"phoneNumbers[type eq \"work\"].value","value":"1"}]`, nil, true},
+		// Entra ID's default mapping sends these; like other attributes
+		// outside the model, they are discarded.
+		{"filtered phone discarded", `[{"op":"add","path":"phoneNumbers[type eq \"work\"].value","value":"1"}]`, func(u User) bool { return u == base }, false},
+		{
+			"filtered addresses discarded",
+			`[{"op":"Add","path":"addresses[type eq \"work\"].region","value":"US"},{"op":"Replace","path":"preferredLanguage","value":"en-US"},` +
+				`{"op":"Add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"Support"}]`,
+			func(u User) bool { return u == base }, false,
+		},
+		{"remove filtered phone", `[{"op":"remove","path":"phoneNumbers[type eq \"fax\"].value"}]`, func(u User) bool { return u == base }, false},
+		// Only an email's value is kept; other email paths cannot be honored.
+		{"email sub-attribute refused", `[{"op":"replace","path":"emails[type eq \"work\"].primary","value":true}]`, nil, true},
 		{"remove without path", `[{"op":"remove"}]`, nil, true},
 		{"remove active", `[{"op":"remove","path":"active"}]`, nil, true},
 		{"non-string userName", `[{"op":"replace","path":"userName","value":7}]`, nil, true},
