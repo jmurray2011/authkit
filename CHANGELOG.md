@@ -4,6 +4,24 @@ Notable changes to authkit. The project follows [Semantic
 Versioning](https://semver.org/); before v1, minor versions may break the
 API.
 
+## Unreleased
+
+Breaking: stores must implement `TouchSession`, and `pgstore` adds a
+migration.
+
+- `httpauth`: `Config.IdleTTL` ends sessions left unused that long, on top
+  of their absolute expiry. `Sessions` gains `TouchSession`, and
+  `signin.Session` records `LastSeen`.
+- `httpauth`: signing out of an SSO session whose provider implements
+  `SessionEnder` answers 200 with the provider's `logout_url`, so the
+  browser can end the provider's session too; otherwise 204 as before.
+- `oidc`: certificate credentials. `ClientCertificate` and `ClientKey`
+  sign an RFC 7523 client assertion instead of sending a secret, as
+  Microsoft Entra ID accepts.
+- `oidc`: `EndSessionURL` and `Config.PostLogoutRedirectURL` for
+  RP-initiated logout at providers that advertise an end-session endpoint.
+- `memstore`, `pgstore`: store each session's last use.
+
 ## 0.1.0 - 2026-12-03
 
 First version.
