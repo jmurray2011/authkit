@@ -232,10 +232,14 @@ func syncGroups(ctx context.Context, tx pgx.Tx, org authkit.OrgID, conn authkit.
 
 // Save implements [signin.Sessions].
 func (s *Store) Save(ctx context.Context, sess signin.Session) error {
+	seen := sess.LastSeen
+	if seen.IsZero() {
+		seen = sess.Created
+	}
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO authkit.sessions (token_hash, user_id, org_id, method, connection_id, created, expires)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		hash(sess.TokenHash), sess.UserID, sess.OrgID, sess.Method, sess.ConnectionID, sess.Created, sess.Expires)
+		INSERT INTO authkit.sessions (token_hash, user_id, org_id, method, connection_id, created, last_seen, expires)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		hash(sess.TokenHash), sess.UserID, sess.OrgID, sess.Method, sess.ConnectionID, sess.Created, seen, sess.Expires)
 	if isUnique(err) {
 		return errors.New("pgstore: duplicate session token")
 	}
@@ -246,12 +250,19 @@ func (s *Store) Save(ctx context.Context, sess signin.Session) error {
 func (s *Store) Session(ctx context.Context, h [sha256.Size]byte) (signin.Session, error) {
 	sess := signin.Session{TokenHash: h}
 	err := s.pool.QueryRow(ctx, `
-		SELECT user_id, org_id, method, connection_id, created, expires FROM authkit.sessions WHERE token_hash = $1`,
-		hash(h)).Scan(&sess.UserID, &sess.OrgID, &sess.Method, &sess.ConnectionID, &sess.Created, &sess.Expires)
+		SELECT user_id, org_id, method, connection_id, created, last_seen, expires
+		FROM authkit.sessions WHERE token_hash = $1`,
+		hash(h)).Scan(&sess.UserID, &sess.OrgID, &sess.Method, &sess.ConnectionID, &sess.Created, &sess.LastSeen, &sess.Expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return signin.Session{}, httpauth.ErrNoSession
 	}
 	return sess, err
+}
+
+// TouchSession implements [httpauth.Sessions].
+func (s *Store) TouchSession(ctx context.Context, h [sha256.Size]byte, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE authkit.sessions SET last_seen = $2 WHERE token_hash = $1`, hash(h), at)
+	return err
 }
 
 // DeleteSession implements [httpauth.Sessions].
